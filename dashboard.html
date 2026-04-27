@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Active Cases | MPS</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+
+  <nav>
+    <h1>Missing/Wanted System</h1>
+    <ul>
+      <li><a href="index.html">Home</a></li>
+      <li><a href="form.html">Report Person</a></li>
+      <li><a href="dashboard.html">User Dashboard</a></li>
+      <li><a href="admin-dashboard.html">Admin</a></li>
+    </ul>
+  </nav>
+
+  <div class="container">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+      <h2>Active Cases</h2>
+    </div>
+
+    <div style="display: flex; gap: 1rem; margin-bottom: 1.5rem;">
+      <input type="text" id="searchInput" placeholder="Search by name or location..." style="flex: 1;" onkeyup="renderCases()">
+      <select id="filterType" style="width: 200px;" onchange="renderCases()">
+        <option value="All">All Types</option>
+        <option value="Missing">Missing</option>
+        <option value="Wanted">Wanted</option>
+      </select>
+    </div>
+    
+    <div class="cards-grid" id="activeCasesGrid">
+      <!-- Active cases will be populated here -->
+      <p>Loading active cases...</p>
+    </div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('token');
+    if (!token) {
+      alert('You must be logged in to view the dashboard.');
+      window.location.href = 'login.html';
+    }
+
+    let globalActiveCases = [];
+
+    async function fetchActiveCases() {
+      try {
+        const response = await fetch('/reports', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const allReports = await response.json();
+        
+        // Filter only Approved reports
+        globalActiveCases = allReports.filter(r => r.status === 'Approved');
+        renderCases();
+      } catch (error) {
+        console.error('Error fetching active cases:', error);
+        document.getElementById('activeCasesGrid').innerHTML = '<p>Error loading cases. Is the server running?</p>';
+      }
+    }
+
+    function renderCases() {
+      const grid = document.getElementById('activeCasesGrid');
+      grid.innerHTML = '';
+
+      const query = document.getElementById('searchInput').value.toLowerCase();
+      const typeFilter = document.getElementById('filterType').value;
+
+      const filteredCases = globalActiveCases.filter(report => {
+        const matchesSearch = report.name.toLowerCase().includes(query) || report.location.toLowerCase().includes(query);
+        const matchesType = typeFilter === 'All' || report.type === typeFilter;
+        return matchesSearch && matchesType;
+      });
+
+      if (filteredCases.length === 0) {
+        grid.innerHTML = '<p>No active cases match your search.</p>';
+        return;
+      }
+
+      filteredCases.forEach(report => {
+        const card = document.createElement('div');
+          card.className = 'card';
+          
+          card.innerHTML = `
+            <img src="${report.image}" alt="${report.name}">
+            <div class="card-content">
+              <span class="badge ${report.type.toLowerCase()}">${report.type}</span>
+              <h3 class="card-title">${report.name} (${report.age})</h3>
+              <div class="card-details">
+                <p><strong>Location:</strong> ${report.location}</p>
+                <p><strong>Person's Aadhaar:</strong> ${report.aadhaar}</p>
+                <p><strong>FIR Number:</strong> <span style="color: var(--danger); font-weight: bold;">${report.firNumber || 'N/A'}</span></p>
+              </div>
+
+              <div style="margin-top: 1.5rem; margin-bottom: 0.5rem;">
+                <button onclick="generatePoster('${report._id}')" style="background: linear-gradient(135deg, #6366f1, #8b5cf6); padding: 0.75rem 1rem; font-size: 1rem;">🖨️ Generate Poster</button>
+              </div>
+              
+              <div class="report-found-form">
+                <h4 style="margin-bottom: 0.5rem; color: var(--success);">Report as Found</h4>
+                <div class="form-group" style="margin-bottom: 0.5rem;">
+                  <label style="font-size: 0.875rem;">Proof Image</label>
+                  <input type="file" id="proofFile-${report._id}" accept="image/*" style="font-size: 0.875rem; width: 100%;">
+                </div>
+                <div class="form-group" style="margin-bottom: 0.5rem;">
+                  <label style="font-size: 0.875rem;">Proof Notes</label>
+                  <textarea id="proofText-${report._id}" rows="2" style="font-size: 0.875rem;" placeholder="Where/how were they found?"></textarea>
+                </div>
+                <label style="display: flex; gap: 0.5rem; align-items: start; margin-bottom: 0.5rem; font-size: 0.85rem; color: #fca5a5; cursor: pointer;">
+                  <input type="checkbox" id="foundDisclaimer-${report._id}" required style="margin-top: 0.2rem;">
+                  <span>I declare this proof is authentic. Submitting false evidence is a legal offense.</span>
+                </label>
+                <button class="btn-success" onclick="reportFound('${report._id}')" id="btn-${report._id}">Submit Proof</button>
+              </div>
+            </div>
+          `;
+          
+          grid.appendChild(card);
+      });
+    }
+
+    async function reportFound(id) {
+      const btn = document.getElementById(`btn-${id}`);
+      const fileInput = document.getElementById(`proofFile-${id}`);
+      const textInput = document.getElementById(`proofText-${id}`);
+      const disclaimer = document.getElementById(`foundDisclaimer-${id}`);
+      
+      const file = fileInput.files[0];
+
+      if (!file) {
+        alert("Please select a proof image");
+        return;
+      }
+      if (!disclaimer.checked) {
+        alert("You must agree to the legal disclaimer.");
+        return;
+      }
+
+      btn.textContent = 'Submitting...';
+      btn.disabled = true;
+
+      // Convert proof image to Base64
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const base64Image = reader.result;
+
+        const payload = {
+          status: 'Found',
+          proofImage: base64Image,
+          proofText: textInput.value
+        };
+
+        try {
+          const response = await fetch(`/reports/${id}`, {
+            method: 'PUT',
+            headers: { 
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify(payload)
+          });
+
+          if (response.ok) {
+            alert('Proof submitted successfully! Admin will verify.');
+            fetchActiveCases(); // Refresh list to remove the case from "Active"
+          } else {
+            const err = await response.json();
+            alert('Error: ' + err.message);
+            btn.textContent = 'Submit Proof';
+            btn.disabled = false;
+          }
+        } catch (error) {
+          alert('Network error');
+          btn.textContent = 'Submit Proof';
+          btn.disabled = false;
+        }
+      };
+
+      reader.readAsDataURL(file);
+    }
+
+    function generatePoster(id) {
+      const report = globalActiveCases.find(r => r._id === id);
+      if (!report) return;
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      
+      const pageWidth = doc.internal.pageSize.getWidth();
+
+      // Border
+      doc.setLineWidth(2);
+      doc.rect(10, 10, pageWidth - 20, 277);
+
+      // Main Title
+      doc.setTextColor(220, 38, 38); // Red
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(40);
+      doc.text(report.type.toUpperCase(), pageWidth / 2, 35, { align: "center" });
+
+      // Subtitle
+      doc.setTextColor(0, 0, 0);
+      doc.setFontSize(16);
+      doc.text("HAVE YOU SEEN THIS PERSON?", pageWidth / 2, 50, { align: "center" });
+
+      // Image Handling
+      if (report.image) {
+        try {
+          doc.addImage(report.image, 'JPEG', 60, 60, 90, 90);
+        } catch (e) {
+          console.warn("Could not load image into PDF");
+          doc.rect(60, 60, 90, 90);
+          doc.text("PHOTO", pageWidth / 2, 105, { align: "center" });
+        }
+      }
+
+      // Details block
+      doc.setFontSize(22);
+      doc.setFont("helvetica", "bold");
+      doc.text(`NAME: ${report.name.toUpperCase()}`, pageWidth / 2, 165, { align: "center" });
+
+      doc.setFontSize(14);
+      doc.setFont("helvetica", "normal");
+      
+      const detailsX = 30;
+      let currentY = 185;
+      const lineSpacing = 10;
+
+      doc.text(`AGE: ${report.age}`, detailsX, currentY);
+      currentY += lineSpacing;
+      doc.text(`LAST SEEN LOCATION: ${report.location}`, detailsX, currentY);
+      currentY += lineSpacing;
+      doc.text(`AADHAAR / ID: ${report.aadhaar}`, detailsX, currentY);
+      currentY += lineSpacing;
+      
+      doc.setFont("helvetica", "bold");
+      doc.text(`POLICE FIR / COMPLAINT NUMBER: ${report.firNumber || 'N/A'}`, detailsX, currentY);
+
+      // Footer
+      doc.setFont("helvetica", "italic");
+      doc.setFontSize(12);
+      doc.text("If you have any information regarding this person,", pageWidth / 2, 260, { align: "center" });
+      doc.text("please contact your local authorities or report them on the Missing Person System.", pageWidth / 2, 268, { align: "center" });
+
+      // Save PDF
+      doc.save(`POSTER_${report.type.toUpperCase()}_${report.name.replace(/\s+/g, '_')}.pdf`);
+    }
+
+    // Load active cases on page load
+    fetchActiveCases();
+
+    // Setup Logout in Nav
+    const navList = document.querySelector('nav ul');
+    const li = document.createElement('li');
+    li.innerHTML = '<a href="#" onclick="logout(event)">Logout</a>';
+    navList.appendChild(li);
+
+    function logout(e) {
+      if(e) e.preventDefault();
+      localStorage.removeItem('token');
+      localStorage.removeItem('adminToken');
+      window.location.href = 'login.html';
+    }
+  </script>
+</body>
+</html>

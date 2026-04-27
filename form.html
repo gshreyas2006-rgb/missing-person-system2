@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Report Person | MPS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <nav>
+    <h1>Missing/Wanted System</h1>
+    <ul>
+      <li><a href="index.html">Home</a></li>
+      <li><a href="form.html">Report Person</a></li>
+      <li><a href="dashboard.html">User Dashboard</a></li>
+      <li><a href="admin-dashboard.html">Admin</a></li>
+    </ul>
+  </nav>
+
+  <div class="container">
+    <div class="form-container">
+      <h2>Report Missing or Wanted Person</h2>
+      <p style="margin-bottom: 1.5rem; color: var(--text-muted);">Fill in the details below. All reports are subject to admin approval.</p>
+      
+      <form id="reportForm">
+        <div class="form-group">
+          <label for="name">Full Name</label>
+          <input type="text" id="name" required>
+        </div>
+        
+        <div class="form-group">
+          <label for="age">Age</label>
+          <input type="number" id="age" required>
+        </div>
+        
+        <div class="form-group">
+          <label for="location">Last Known Location</label>
+          <input type="text" id="location" required>
+        </div>
+        
+        <div class="form-group">
+          <label for="aadhaar">Aadhaar Number / ID</label>
+          <input type="text" id="aadhaar" required>
+        </div>
+
+        <div class="form-group">
+          <label for="firNumber">Police FIR / Complaint Number</label>
+          <input type="text" id="firNumber" placeholder="e.g. FIR-2023-10293" required>
+        </div>
+        
+        <div class="form-group">
+          <label for="type">Report Type</label>
+          <select id="type" required>
+            <option value="Missing">Missing Person</option>
+            <option value="Wanted">Wanted Person</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label for="image">Photograph</label>
+          <input type="file" id="image" accept="image/*" required>
+        </div>
+
+        <div class="form-group" style="background: rgba(239, 68, 68, 0.1); padding: 1rem; border-left: 4px solid var(--danger); border-radius: 4px; font-size: 0.875rem;">
+          <label style="display: flex; gap: 0.5rem; align-items: start; margin: 0; font-weight: normal; cursor: pointer; color: #fca5a5;">
+            <input type="checkbox" id="disclaimer" required style="margin-top: 0.25rem;">
+            <span><strong style="color: #ef4444;">Legal Disclaimer:</strong> I declare that this information is true and backed by an official police complaint. I understand that submitting false reports is a punishable legal offense and my identity is logged.</span>
+          </label>
+        </div>
+        
+        <button type="submit" id="submitBtn">Submit Report</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('token');
+    if (!token) {
+      alert('You must be logged in to access this page.');
+      window.location.href = 'login.html';
+    }
+
+    document.getElementById('reportForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const submitBtn = document.getElementById('submitBtn');
+      submitBtn.textContent = 'Submitting...';
+      submitBtn.disabled = true;
+
+      const fileInput = document.getElementById('image');
+      const file = fileInput.files[0];
+
+      if (!file) {
+        alert("Please select an image");
+        submitBtn.textContent = 'Submit Report';
+        submitBtn.disabled = false;
+        return;
+      }
+
+      // Convert image to Base64
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const base64Image = reader.result;
+
+        const payload = {
+          name: document.getElementById('name').value,
+          age: document.getElementById('age').value,
+          location: document.getElementById('location').value,
+          aadhaar: document.getElementById('aadhaar').value,
+          firNumber: document.getElementById('firNumber').value,
+          type: document.getElementById('type').value,
+          image: base64Image
+        };
+
+        try {
+          const response = await fetch('/reports', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify(payload)
+          });
+
+          if (response.ok) {
+            alert('Report submitted successfully! Status is Pending.');
+            document.getElementById('reportForm').reset();
+          } else {
+            const contentType = response.headers.get('content-type');
+            if (contentType && contentType.includes('application/json')) {
+              const errData = await response.json();
+              alert('Error submitting report: ' + errData.message);
+            } else {
+              alert(`Error submitting report (Status: ${response.status}). The image file might be too large.`);
+            }
+          }
+        } catch (error) {
+          alert('Network error. Make sure the Node.js server is running in your terminal!');
+          console.error(error);
+        } finally {
+          submitBtn.textContent = 'Submit Report';
+          submitBtn.disabled = false;
+        }
+      };
+
+      reader.readAsDataURL(file);
+    });
+
+    // Setup Logout in Nav
+    if (localStorage.getItem('token') || localStorage.getItem('adminToken')) {
+      const navList = document.querySelector('nav ul');
+      const li = document.createElement('li');
+      li.innerHTML = '<a href="#" onclick="logout(event)">Logout</a>';
+      navList.appendChild(li);
+    }
+
+    function logout(e) {
+      if(e) e.preventDefault();
+      localStorage.removeItem('token');
+      localStorage.removeItem('adminToken');
+      window.location.href = 'login.html';
+    }
+  </script>
+</body>
+</html>

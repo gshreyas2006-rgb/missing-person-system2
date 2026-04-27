@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login | MPS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <nav>
+    <h1>Missing/Wanted System</h1>
+    <ul>
+      <li><a href="login.html">Login</a></li>
+      <li><a href="register.html">Register</a></li>
+      <li><a href="admin-login.html">Admin</a></li>
+    </ul>
+  </nav>
+
+  <div class="container">
+    <div class="form-container">
+      <h2>User Login</h2>
+      
+      <!-- Step 1: Email & Password -->
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="email">Email</label>
+          <input type="email" id="email" required>
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" required>
+        </div>
+        <button type="submit" id="loginBtn">Login</button>
+      </form>
+
+      <!-- Step 2: OTP Verification (Hidden initially) -->
+      <form id="otpForm" style="display: none; margin-top: 2rem; border-top: 1px solid #e5e7eb; padding-top: 1.5rem;">
+        <h3 style="margin-bottom: 1rem; color: var(--primary-color);">Multi-Level Verification</h3>
+        <p style="margin-bottom: 1rem; font-size: 0.875rem;" id="otpMessage">An OTP has been sent. Please check your email.</p>
+        <p id="previewContainer" style="margin-bottom: 1rem; font-size: 0.875rem; display: none;">
+          <a href="#" id="previewLink" target="_blank" style="color: var(--primary-color); font-weight: bold;">Click here to view the email preview</a>
+        </p>
+        <div class="form-group">
+          <label for="otp">Enter 6-digit OTP</label>
+          <input type="text" id="otp" required>
+        </div>
+        <button type="submit" id="verifyBtn" class="btn-success">Verify OTP</button>
+      </form>
+      
+      <p style="margin-top: 1.5rem; text-align: center;">
+        Don't have an account? <a href="register.html">Register here</a>.
+      </p>
+    </div>
+  </div>
+
+  <script>
+    let userEmail = '';
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('loginBtn');
+      btn.textContent = 'Logging in...';
+      
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+
+      try {
+        const res = await fetch('/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+
+        const data = await res.json();
+        if (res.ok) {
+          userEmail = email;
+          document.getElementById('loginForm').style.display = 'none';
+          document.getElementById('otpForm').style.display = 'block';
+          
+          if (data.previewUrl) {
+            document.getElementById('previewContainer').style.display = 'block';
+            document.getElementById('previewLink').href = data.previewUrl;
+          }
+        } else {
+          alert('Error: ' + data.message);
+          btn.textContent = 'Login';
+        }
+      } catch (err) {
+        alert('Network error');
+        btn.textContent = 'Login';
+      }
+    });
+
+    document.getElementById('otpForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('verifyBtn');
+      btn.textContent = 'Verifying...';
+      
+      const otp = document.getElementById('otp').value;
+
+      try {
+        const res = await fetch('/auth/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: userEmail, otp })
+        });
+
+        const data = await res.json();
+        if (res.ok) {
+          localStorage.setItem('token', data.token);
+          window.location.href = 'dashboard.html';
+        } else {
+          alert('Error: ' + data.message);
+          btn.textContent = 'Verify OTP';
+        }
+      } catch (err) {
+        alert('Network error');
+        btn.textContent = 'Verify OTP';
+      }
+    });
+
+    // Check if already logged in to show logout in nav
+    if (localStorage.getItem('token') || localStorage.getItem('adminToken')) {
+      const navList = document.querySelector('nav ul');
+      const li = document.createElement('li');
+      li.innerHTML = '<a href="#" onclick="logout(event)">Logout</a>';
+      navList.appendChild(li);
+    }
+
+    function logout(e) {
+      if(e) e.preventDefault();
+      localStorage.removeItem('token');
+      localStorage.removeItem('adminToken');
+      window.location.href = 'login.html';
+    }
+  </script>
+</body>
+</html>

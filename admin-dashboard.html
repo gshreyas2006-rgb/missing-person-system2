@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard | MPS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <nav>
+    <h1>Missing/Wanted System (Admin)</h1>
+    <ul>
+      <li><a href="form.html">Report Person</a></li>
+      <li><a href="dashboard.html">User Dashboard</a></li>
+      <li><a href="admin-dashboard.html">Admin</a></li>
+    </ul>
+  </nav>
+
+  <div class="container">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+      <h2>Admin Dashboard</h2>
+    </div>
+
+    <div style="display: flex; gap: 1rem; margin-bottom: 1.5rem;">
+      <input type="text" id="searchInput" placeholder="Search by name or location..." style="flex: 1;" onkeyup="renderReports()">
+      <select id="filterType" style="width: 200px;" onchange="renderReports()">
+        <option value="All">All Types</option>
+        <option value="Missing">Missing</option>
+        <option value="Wanted">Wanted</option>
+      </select>
+    </div>
+    
+    <div class="cards-grid" id="reportsGrid">
+      <!-- Cards will be populated here -->
+      <p>Loading reports...</p>
+    </div>
+  </div>
+
+  <script>
+    const adminToken = localStorage.getItem('adminToken');
+    if (!adminToken) {
+      alert('Admin access required.');
+      window.location.href = 'admin-login.html';
+    }
+
+    let globalReports = [];
+
+    async function fetchReports() {
+      try {
+        const response = await fetch('/reports', {
+          headers: { 'Authorization': `Bearer ${adminToken}` }
+        });
+        globalReports = await response.json();
+        renderReports();
+      } catch (error) {
+        console.error('Error fetching reports:', error);
+        document.getElementById('reportsGrid').innerHTML = '<p>Error loading reports. Is the server running?</p>';
+      }
+    }
+
+    function renderReports() {
+      const grid = document.getElementById('reportsGrid');
+      grid.innerHTML = '';
+
+      const query = document.getElementById('searchInput').value.toLowerCase();
+      const typeFilter = document.getElementById('filterType').value;
+
+      const filteredReports = globalReports.filter(report => {
+        const matchesSearch = report.name.toLowerCase().includes(query) || report.location.toLowerCase().includes(query);
+        const matchesType = typeFilter === 'All' || report.type === typeFilter;
+        return matchesSearch && matchesType;
+      });
+
+      if (filteredReports.length === 0) {
+        grid.innerHTML = '<p>No reports match your search.</p>';
+        return;
+      }
+
+      filteredReports.forEach(report => {
+        const card = document.createElement('div');
+          card.className = 'card';
+          
+          let actionButtons = '';
+          if (report.status === 'Pending') {
+            actionButtons = `
+              <div class="card-actions">
+                <button class="btn-success" onclick="updateStatus('${report._id}', 'Approved')">Approve</button>
+                <button class="btn-danger" onclick="updateStatus('${report._id}', 'Rejected')">Reject</button>
+              </div>
+            `;
+          }
+
+          let proofSection = '';
+          if (report.status === 'Found' && report.proofImage) {
+            proofSection = `
+              <div class="proof-section" style="background-color: rgba(16, 185, 129, 0.1); padding: 1rem; border-radius: 4px; border-left: 4px solid var(--success);">
+                <h4 style="color: #6ee7b7;">Proof of Found</h4>
+                <img src="${report.proofImage}" alt="Proof Image">
+                <p><strong>Notes:</strong> ${report.proofText || 'No additional notes provided.'}</p>
+                ${report.finderId ? `<p style="font-size: 0.875rem; color: #a7f3d0; margin-top: 0.5rem;"><strong>Found By:</strong> ${report.finderId.name} (${report.finderId.phone})</p>` : ''}
+              </div>
+            `;
+          }
+
+          card.innerHTML = `
+            <img src="${report.image}" alt="${report.name}">
+            <div class="card-content">
+              <span class="badge ${report.type.toLowerCase()}">${report.type}</span>
+              <span class="badge ${report.status.toLowerCase()}">${report.status}</span>
+              <h3 class="card-title">${report.name} (${report.age})</h3>
+              <div class="card-details">
+                <p><strong>Location:</strong> ${report.location}</p>
+                <p><strong>Person's Aadhaar:</strong> ${report.aadhaar}</p>
+                <p><strong>FIR Number:</strong> <span style="color: var(--danger); font-weight: bold;">${report.firNumber || 'N/A'}</span></p>
+              </div>
+              
+              <div style="margin-top: 1rem; padding: 0.75rem; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--glass-border); border-radius: 4px; font-size: 0.875rem;">
+                <p style="margin-bottom: 0.25rem; font-weight: 600; color: #38bdf8;">Reported By:</p>
+                ${report.reporterId ? `
+                  <p style="color: #e2e8f0;">Name: ${report.reporterId.name}</p>
+                  <p style="color: #e2e8f0;">Phone: ${report.reporterId.phone}</p>
+                  <p style="color: #e2e8f0;">Aadhaar: ${report.reporterId.aadhaar}</p>
+                ` : '<p style="color: #e2e8f0;">System Admin / Legacy Report</p>'}
+              </div>
+
+              ${actionButtons}
+              ${report.status === 'Approved' ? `
+              <div style="margin-top: 1rem;">
+                <button onclick="broadcastToTwitter('${report._id}')" style="background: linear-gradient(135deg, #1DA1F2, #1a8cd8); padding: 0.75rem 1rem; font-size: 0.9rem;">🐦 Broadcast Alert (Twitter/X)</button>
+              </div>
+              ` : ''}
+              ${proofSection}
+            </div>
+          `;
+          
+          grid.appendChild(card);
+      });
+    }
+
+    async function updateStatus(id, newStatus) {
+      if (!confirm(`Are you sure you want to mark this as ${newStatus}?`)) return;
+
+      try {
+        const response = await fetch(`/reports/${id}`, {
+          method: 'PUT',
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${adminToken}`
+          },
+          body: JSON.stringify({ status: newStatus })
+        });
+
+        if (response.ok) {
+          alert(`Report status updated to ${newStatus}`);
+          fetchReports(); // Refresh the list
+        } else {
+          const err = await response.json();
+          alert('Error: ' + err.message);
+        }
+      } catch (error) {
+        alert('Network error');
+      }
+    }
+
+    function broadcastToTwitter(id) {
+      const report = globalReports.find(r => r._id === id);
+      if (!report) return;
+
+      const tweetText = `🚨 MISSING PERSON ALERT 🚨\nName: ${report.name}, Age: ${report.age}\nLast seen at: ${report.location}.\nPolice FIR: ${report.firNumber || 'N/A'}.\n\nIf you have any info, please submit proof at our official portal! #MissingPerson #Alert`;
+      
+      // We encode the text to be URL-safe
+      const twitterUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
+      
+      // Open Twitter in a new tab
+      window.open(twitterUrl, '_blank');
+    }
+
+    // Load reports on page load
+    fetchReports();
+
+    // Setup Logout in Nav
+    const navList = document.querySelector('nav ul');
+    const li = document.createElement('li');
+    li.innerHTML = '<a href="#" onclick="logout(event)" style="color: var(--danger);">Admin Logout</a>';
+    navList.appendChild(li);
+
+    function logout(e) {
+      if(e) e.preventDefault();
+      localStorage.removeItem('token');
+      localStorage.removeItem('adminToken');
+      window.location.href = 'admin-login.html';
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Login | MPS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <nav>
+    <h1>Missing/Wanted System</h1>
+    <ul>
+      <li><a href="login.html">User Login</a></li>
+    </ul>
+  </nav>
+
+  <div class="container">
+    <div class="form-container">
+      <h2 style="color: var(--danger);">Admin Login</h2>
+      <p style="margin-bottom: 1.5rem; color: var(--text-muted);">Authorized Personnel Only</p>
+      
+      <form id="adminLoginForm">
+        <div class="form-group">
+          <label for="username">Username</label>
+          <input type="text" id="username" required>
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" required>
+        </div>
+        <button type="submit" id="loginBtn" class="btn-danger">Secure Login</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('adminLoginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('loginBtn');
+      btn.textContent = 'Authenticating...';
+      
+      const username = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
+
+      try {
+        const res = await fetch('/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+
+        const data = await res.json();
+        if (res.ok) {
+          localStorage.setItem('adminToken', data.token);
+          window.location.href = 'admin-dashboard.html';
+        } else {
+          alert('Error: ' + data.message);
+          btn.textContent = 'Secure Login';
+        }
+      } catch (err) {
+        alert('Network error');
+        btn.textContent = 'Secure Login';
+      }
+    });
+  </script>
+</body>
+</html>
